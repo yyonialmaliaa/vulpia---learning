@@ -1,0 +1,945 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                 String               @id @default(cuid())
+  name               String
+  /// NIS untuk siswa, NIP atau nomor pegawai untuk guru dan staf
+  nomorInduk         String?              @unique
+  passwordHash       String
+  roles              Role[]
+  isActive           Boolean              @default(true)
+  mustChangePassword Boolean              @default(false)
+  /// Dinaikkan saat password diganti atau akun dinonaktifkan, sesi lama otomatis tidak berlaku
+  sessionVersion     Int                  @default(0)
+  gender             Gender?
+  phone              String?
+  avatarUrl          String?
+  lastLoginAt        DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  /// Dipakai untuk masuk. Dibuat admin, biasanya NIS untuk siswa. Selalu huruf kecil.
+  username           String               @unique
+  academicEvents     AcademicEvent[]
+  reportsCreated     AcademicReport[]     @relation("ReportCreator")
+  reportsReviewed    AcademicReport[]     @relation("ReportReviewer")
+  announcements      Announcement[]
+  auditLogs          AuditLog[]
+  dataExports        DataExport[]
+  evaluationNotes    EvaluationNote[]
+  loginEvents        LoginEvent[]
+  notifications      Notification[]
+  uploadedFiles      StoredFile[]
+  student            Student?
+  ticketsAssigned    SupportTicket[]      @relation("TicketAssignee")
+  ticketsReported    SupportTicket[]      @relation("TicketReporter")
+  ticketReplies      SupportTicketReply[]
+  teacher            Teacher?
+  modulesReviewed    TeachingModule[]
+}
+
+model Student {
+  id               String              @id @default(cuid())
+  userId           String              @unique
+  nisn             String?             @unique
+  birthPlace       String?
+  birthDate        DateTime?           @db.Date
+  address          String?
+  guardianName     String?
+  guardianPhone    String?
+  entryYear        Int?
+  status           StudentStatus       @default(AKTIF)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  attempts         AssessmentAttempt[]
+  enrollments      ClassEnrollment[]
+  finalGrades      FinalGrade[]
+  materialProgress MaterialProgress[]
+  user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  submissions      Submission[]
+}
+
+model Teacher {
+  id               String           @id @default(cuid())
+  userId           String           @unique
+  nuptk            String?          @unique
+  position         String?
+  employmentStatus String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  homeroomClasses  ClassGroup[]
+  courses          Course[]
+  evaluationNotes  EvaluationNote[]
+  questions        Question[]
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teachingModules  TeachingModule[]
+}
+
+model AcademicYear {
+  id            String            @id @default(cuid())
+  name          String            @unique
+  startDate     DateTime          @db.Date
+  endDate       DateTime          @db.Date
+  status        PeriodStatus      @default(PLANNED)
+  curriculumId  String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  events        AcademicEvent[]
+  curriculum    Curriculum?       @relation(fields: [curriculumId], references: [id])
+  enrollments   ClassEnrollment[]
+  classGroups   ClassGroup[]
+  gradingPolicy GradingPolicy?
+  semesters     Semester[]
+}
+
+model Semester {
+  id             String           @id @default(cuid())
+  academicYearId String
+  type           SemesterType
+  startDate      DateTime         @db.Date
+  endDate        DateTime         @db.Date
+  status         PeriodStatus     @default(PLANNED)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  reports        AcademicReport[]
+  courses        Course[]
+  examPeriods    ExamPeriod[]
+  academicYear   AcademicYear     @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+
+  @@unique([academicYearId, type])
+}
+
+model AcademicEvent {
+  id             String       @id @default(cuid())
+  academicYearId String
+  title          String
+  description    String?
+  type           EventType
+  startDate      DateTime     @db.Date
+  endDate        DateTime     @db.Date
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  createdBy      User?        @relation(fields: [createdById], references: [id])
+
+  @@index([academicYearId, startDate])
+}
+
+model GradingPolicy {
+  id               String       @id @default(cuid())
+  academicYearId   String       @unique
+  assignmentWeight Int          @default(30)
+  quizWeight       Int          @default(20)
+  midtermWeight    Int          @default(20)
+  finalWeight      Int          @default(30)
+  updatedById      String?
+  updatedAt        DateTime     @updatedAt
+  academicYear     AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+}
+
+model Major {
+  id                 String              @id @default(cuid())
+  code               String              @unique
+  name               String
+  isActive           Boolean             @default(true)
+  createdAt          DateTime            @default(now())
+  classGroups        ClassGroup[]
+  curriculumSubjects CurriculumSubject[]
+}
+
+model ClassGroup {
+  id                String            @id @default(cuid())
+  academicYearId    String
+  gradeLevel        Int
+  majorId           String?
+  name              String
+  room              String?
+  homeroomTeacherId String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  reports           AcademicReport[]
+  enrollments       ClassEnrollment[]
+  academicYear      AcademicYear      @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  homeroomTeacher   Teacher?          @relation(fields: [homeroomTeacherId], references: [id])
+  major             Major?            @relation(fields: [majorId], references: [id])
+  courses           Course[]
+
+  @@unique([academicYearId, name])
+}
+
+model ClassEnrollment {
+  id             String       @id @default(cuid())
+  classGroupId   String
+  studentId      String
+  academicYearId String
+  createdAt      DateTime     @default(now())
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  classGroup     ClassGroup   @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  student        Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, academicYearId])
+  @@index([classGroupId])
+}
+
+model Subject {
+  id               String              @id @default(cuid())
+  code             String              @unique
+  name             String
+  group            SubjectGroup
+  description      String?
+  isActive         Boolean             @default(true)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  courses          Course[]
+  curriculumItems  CurriculumSubject[]
+  learningOutcomes LearningOutcome[]
+  questions        Question[]
+}
+
+model Curriculum {
+  id            String              @id @default(cuid())
+  name          String
+  description   String?
+  isActive      Boolean             @default(true)
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  academicYears AcademicYear[]
+  subjects      CurriculumSubject[]
+}
+
+model CurriculumSubject {
+  id           String     @id @default(cuid())
+  curriculumId String
+  subjectId    String
+  gradeLevel   Int
+  /// Kosong artinya berlaku untuk semua jurusan
+  majorId      String?
+  weeklyHours  Int
+  passingScore Int        @default(75)
+  curriculum   Curriculum @relation(fields: [curriculumId], references: [id], onDelete: Cascade)
+  major        Major?     @relation(fields: [majorId], references: [id], onDelete: Cascade)
+  subject      Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([curriculumId, subjectId, gradeLevel, majorId])
+}
+
+model LearningOutcome {
+  id          String  @id @default(cuid())
+  subjectId   String
+  phase       String?
+  code        String
+  description String
+  order       Int     @default(0)
+  subject     Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@index([subjectId])
+}
+
+model Course {
+  id              String           @id @default(cuid())
+  semesterId      String
+  classGroupId    String
+  subjectId       String
+  teacherId       String
+  description     String?
+  passingScore    Int              @default(75)
+  isArchived      Boolean          @default(false)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  announcements   Announcement[]
+  assessments     Assessment[]
+  assignments     Assignment[]
+  classGroup      ClassGroup       @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  semester        Semester         @relation(fields: [semesterId], references: [id], onDelete: Cascade)
+  subject         Subject          @relation(fields: [subjectId], references: [id])
+  teacher         Teacher          @relation(fields: [teacherId], references: [id])
+  sections        CourseSection[]
+  evaluationNotes EvaluationNote[]
+  examSlots       ExamSlot[]
+  finalGrades     FinalGrade[]
+  materials       Material[]
+  scheduleSlots   ScheduleSlot[]
+  teachingModules TeachingModule[]
+
+  @@unique([semesterId, classGroupId, subjectId])
+  @@index([teacherId])
+  @@index([classGroupId])
+}
+
+model ScheduleSlot {
+  id        String   @id @default(cuid())
+  courseId  String
+  /// 1 = Senin sampai 6 = Sabtu
+  dayOfWeek Int
+  /// Format HH:mm
+  startTime String
+  endTime   String
+  room      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([courseId])
+  @@index([dayOfWeek])
+}
+
+model ExamPeriod {
+  id         String         @id @default(cuid())
+  semesterId String
+  name       String
+  type       AssessmentType
+  startDate  DateTime       @db.Date
+  endDate    DateTime       @db.Date
+  createdAt  DateTime       @default(now())
+  semester   Semester       @relation(fields: [semesterId], references: [id], onDelete: Cascade)
+  slots      ExamSlot[]
+}
+
+model ExamSlot {
+  id           String      @id @default(cuid())
+  examPeriodId String
+  courseId     String
+  startsAt     DateTime
+  endsAt       DateTime
+  room         String?
+  assessment   Assessment?
+  course       Course      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  examPeriod   ExamPeriod  @relation(fields: [examPeriodId], references: [id], onDelete: Cascade)
+
+  @@unique([examPeriodId, courseId])
+}
+
+model CourseSection {
+  id          String       @id @default(cuid())
+  courseId    String
+  title       String
+  description String?
+  order       Int          @default(0)
+  createdAt   DateTime     @default(now())
+  assignments Assignment[]
+  course      Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  materials   Material[]
+
+  @@index([courseId])
+}
+
+model Material {
+  id            String             @id @default(cuid())
+  courseId      String
+  sectionId     String?
+  title         String
+  description   String?
+  type          MaterialType
+  url           String?
+  allowDownload Boolean            @default(true)
+  status        ContentStatus      @default(DRAFT)
+  publishedAt   DateTime?
+  order         Int                @default(0)
+  createdById   String
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  course        Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  section       CourseSection?     @relation(fields: [sectionId], references: [id])
+  progress      MaterialProgress[]
+  files         StoredFile[]
+
+  @@index([courseId, status])
+}
+
+model MaterialProgress {
+  id            String    @id @default(cuid())
+  materialId    String
+  studentId     String
+  firstOpenedAt DateTime  @default(now())
+  lastOpenedAt  DateTime  @default(now())
+  completedAt   DateTime?
+  material      Material  @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  student       Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, studentId])
+  @@index([studentId, lastOpenedAt])
+}
+
+model TeachingModule {
+  id           String       @id @default(cuid())
+  courseId     String
+  teacherId    String
+  title        String
+  description  String?
+  status       ReviewStatus @default(SUBMITTED)
+  reviewNote   String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  files        StoredFile[]
+  course       Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  reviewedBy   User?        @relation(fields: [reviewedById], references: [id])
+  teacher      Teacher      @relation(fields: [teacherId], references: [id])
+
+  @@index([courseId])
+}
+
+model StoredFile {
+  id                  String             @id @default(cuid())
+  storageKey          String             @unique
+  originalName        String
+  mimeType            String
+  size                Int
+  uploadedById        String
+  materialId          String?
+  assignmentId        String?
+  submissionAttemptId String?
+  teachingModuleId    String?
+  supportTicketId     String?
+  createdAt           DateTime           @default(now())
+  dataExport          DataExport?
+  assignment          Assignment?        @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  material            Material?          @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  submissionAttempt   SubmissionAttempt? @relation(fields: [submissionAttemptId], references: [id], onDelete: Cascade)
+  supportTicket       SupportTicket?     @relation(fields: [supportTicketId], references: [id], onDelete: Cascade)
+  teachingModule      TeachingModule?    @relation(fields: [teachingModuleId], references: [id], onDelete: Cascade)
+  uploadedBy          User               @relation(fields: [uploadedById], references: [id])
+
+  @@index([materialId])
+  @@index([assignmentId])
+  @@index([submissionAttemptId])
+}
+
+model Assignment {
+  id                  String         @id @default(cuid())
+  courseId            String
+  sectionId           String?
+  title               String
+  instructions        String
+  submissionType      SubmissionType @default(FILE_OR_TEXT)
+  dueAt               DateTime
+  allowLateSubmission Boolean        @default(true)
+  maxScore            Int            @default(100)
+  status              ContentStatus  @default(DRAFT)
+  publishedAt         DateTime?
+  createdById         String
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  course              Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  section             CourseSection? @relation(fields: [sectionId], references: [id])
+  files               StoredFile[]
+  submissions         Submission[]
+
+  @@index([courseId, status])
+  @@index([dueAt])
+}
+
+model Submission {
+  id           String              @id @default(cuid())
+  assignmentId String
+  studentId    String
+  status       SubmissionStatus    @default(SUBMITTED)
+  submittedAt  DateTime
+  isLate       Boolean             @default(false)
+  score        Float?
+  feedback     String?
+  gradedAt     DateTime?
+  gradedById   String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  assignment   Assignment          @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student      Student             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  attempts     SubmissionAttempt[]
+
+  @@unique([assignmentId, studentId])
+  @@index([studentId])
+  @@index([status])
+}
+
+model SubmissionAttempt {
+  id           String       @id @default(cuid())
+  submissionId String
+  number       Int
+  textAnswer   String?
+  isLate       Boolean      @default(false)
+  submittedAt  DateTime     @default(now())
+  files        StoredFile[]
+  submission   Submission   @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@unique([submissionId, number])
+}
+
+model Question {
+  id                  String               @id @default(cuid())
+  subjectId           String
+  authorId            String
+  type                QuestionType
+  prompt              String
+  explanation         String?
+  topic               String?
+  gradeLevel          Int?
+  difficulty          Difficulty?
+  defaultPoints       Float                @default(1)
+  isShared            Boolean              @default(false)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  assessmentQuestions AssessmentQuestion[]
+  answers             AttemptAnswer[]
+  author              Teacher              @relation(fields: [authorId], references: [id])
+  subject             Subject              @relation(fields: [subjectId], references: [id])
+  options             QuestionOption[]
+
+  @@index([subjectId])
+  @@index([authorId])
+}
+
+model QuestionOption {
+  id         String          @id @default(cuid())
+  questionId String
+  text       String
+  isCorrect  Boolean         @default(false)
+  order      Int             @default(0)
+  answers    AttemptAnswer[]
+  question   Question        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId])
+}
+
+model Assessment {
+  id                String               @id @default(cuid())
+  courseId          String
+  examSlotId        String?              @unique
+  title             String
+  description       String?
+  type              AssessmentType
+  durationMinutes   Int
+  opensAt           DateTime
+  closesAt          DateTime
+  maxAttempts       Int                  @default(1)
+  shuffleQuestions  Boolean              @default(true)
+  shuffleOptions    Boolean              @default(true)
+  showResults       ResultVisibility     @default(AFTER_CLOSE)
+  resultsReleasedAt DateTime?
+  status            ContentStatus        @default(DRAFT)
+  createdById       String
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  course            Course               @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  examSlot          ExamSlot?            @relation(fields: [examSlotId], references: [id])
+  attempts          AssessmentAttempt[]
+  questions         AssessmentQuestion[]
+
+  @@index([courseId, status])
+  @@index([opensAt])
+}
+
+model AssessmentQuestion {
+  id           String     @id @default(cuid())
+  assessmentId String
+  questionId   String
+  order        Int
+  points       Float
+  assessment   Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  question     Question   @relation(fields: [questionId], references: [id])
+
+  @@unique([assessmentId, questionId])
+}
+
+model AssessmentAttempt {
+  id            String          @id @default(cuid())
+  assessmentId  String
+  studentId     String
+  number        Int             @default(1)
+  status        AttemptStatus   @default(IN_PROGRESS)
+  startedAt     DateTime        @default(now())
+  deadlineAt    DateTime
+  submittedAt   DateTime?
+  questionOrder Json
+  optionOrder   Json?
+  autoScore     Float?
+  manualScore   Float?
+  /// Skala 0 sampai 100
+  totalScore    Float?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  assessment    Assessment      @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  student       Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  answers       AttemptAnswer[]
+
+  @@unique([assessmentId, studentId, number])
+  @@index([studentId])
+}
+
+model AttemptAnswer {
+  id               String            @id @default(cuid())
+  attemptId        String
+  questionId       String
+  selectedOptionId String?
+  essayAnswer      String?
+  isCorrect        Boolean?
+  score            Float?
+  feedback         String?
+  gradedById       String?
+  gradedAt         DateTime?
+  updatedAt        DateTime          @updatedAt
+  attempt          AssessmentAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question         Question          @relation(fields: [questionId], references: [id])
+  selectedOption   QuestionOption?   @relation(fields: [selectedOptionId], references: [id])
+
+  @@unique([attemptId, questionId])
+}
+
+model FinalGrade {
+  id            String           @id @default(cuid())
+  courseId      String
+  studentId     String
+  score         Float
+  predicate     String?
+  description   String?
+  status        FinalGradeStatus @default(DRAFT)
+  finalizedAt   DateTime?
+  finalizedById String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  course        Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  student       Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, studentId])
+  @@index([studentId])
+}
+
+model Announcement {
+  id            String            @id @default(cuid())
+  title         String
+  content       String
+  scope         AnnouncementScope
+  courseId      String?
+  /// Untuk pengumuman sekolah. Kosong artinya untuk semua role
+  audienceRoles Role[]
+  isPinned      Boolean           @default(false)
+  authorId      String
+  publishedAt   DateTime          @default(now())
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  author        User              @relation(fields: [authorId], references: [id])
+  course        Course?           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([scope, publishedAt])
+  @@index([courseId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String?
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+}
+
+model EvaluationNote {
+  id             String    @id @default(cuid())
+  teacherId      String
+  courseId       String?
+  authorId       String
+  authorRole     Role
+  category       String?
+  content        String
+  acknowledgedAt DateTime?
+  createdAt      DateTime  @default(now())
+  author         User      @relation(fields: [authorId], references: [id])
+  course         Course?   @relation(fields: [courseId], references: [id])
+  teacher        Teacher   @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@index([teacherId, createdAt])
+}
+
+model AcademicReport {
+  id           String       @id @default(cuid())
+  semesterId   String
+  classGroupId String?
+  type         ReportType
+  title        String
+  summary      String?
+  data         Json?
+  status       ReportStatus @default(DRAFT)
+  createdById  String
+  submittedAt  DateTime?
+  reviewedById String?
+  reviewedAt   DateTime?
+  reviewNote   String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  classGroup   ClassGroup?  @relation(fields: [classGroupId], references: [id])
+  createdBy    User         @relation("ReportCreator", fields: [createdById], references: [id])
+  reviewedBy   User?        @relation("ReportReviewer", fields: [reviewedById], references: [id])
+  semester     Semester     @relation(fields: [semesterId], references: [id], onDelete: Cascade)
+
+  @@index([semesterId, status])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorRole  Role?
+  action     String
+  entityType String
+  entityId   String?
+  summary    String
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+  actor      User?    @relation(fields: [actorId], references: [id])
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+  @@index([actorId])
+}
+
+model LoginEvent {
+  id         String   @id @default(cuid())
+  userId     String?
+  identifier String
+  success    Boolean
+  reason     String?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id])
+
+  @@index([identifier, createdAt])
+  @@index([createdAt])
+}
+
+model AppSetting {
+  key         String   @id
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+model SupportTicket {
+  id          String               @id @default(cuid())
+  reporterId  String
+  assigneeId  String?
+  title       String
+  description String
+  category    TicketCategory
+  priority    TicketPriority       @default(NORMAL)
+  status      TicketStatus         @default(OPEN)
+  resolvedAt  DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  files       StoredFile[]
+  assignee    User?                @relation("TicketAssignee", fields: [assigneeId], references: [id])
+  reporter    User                 @relation("TicketReporter", fields: [reporterId], references: [id])
+  replies     SupportTicketReply[]
+
+  @@index([status, createdAt])
+}
+
+model SupportTicketReply {
+  id        String        @id @default(cuid())
+  ticketId  String
+  authorId  String
+  message   String
+  createdAt DateTime      @default(now())
+  author    User          @relation(fields: [authorId], references: [id])
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
+}
+
+model DataExport {
+  id            String       @id @default(cuid())
+  requestedById String
+  scope         String
+  status        ExportStatus @default(PENDING)
+  fileId        String?      @unique
+  rowCount      Int?
+  createdAt     DateTime     @default(now())
+  completedAt   DateTime?
+  file          StoredFile?  @relation(fields: [fileId], references: [id])
+  requestedBy   User         @relation(fields: [requestedById], references: [id])
+}
+
+enum Role {
+  ADMIN
+  KEPALA_SEKOLAH
+  KURIKULUM
+  GURU
+  SISWA
+}
+
+enum Gender {
+  LAKI_LAKI
+  PEREMPUAN
+}
+
+enum StudentStatus {
+  AKTIF
+  LULUS
+  PINDAH
+  KELUAR
+}
+
+enum PeriodStatus {
+  PLANNED
+  ACTIVE
+  ARCHIVED
+}
+
+enum SemesterType {
+  GANJIL
+  GENAP
+}
+
+enum SubjectGroup {
+  UMUM
+  KEJURUAN
+  MUATAN_LOKAL
+  PILIHAN
+}
+
+enum EventType {
+  KEGIATAN
+  LIBUR
+  UJIAN
+  PENILAIAN
+  LAINNYA
+}
+
+enum ContentStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum MaterialType {
+  DOCUMENT
+  PRESENTATION
+  VIDEO
+  LINK
+  PRACTICE
+  TEXT
+}
+
+enum SubmissionType {
+  FILE
+  TEXT
+  FILE_OR_TEXT
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  REVISION_REQUESTED
+  GRADED
+}
+
+enum AssessmentType {
+  QUIZ
+  DAILY_TEST
+  MIDTERM
+  FINAL
+}
+
+enum QuestionType {
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+  ESSAY
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum ResultVisibility {
+  IMMEDIATELY
+  AFTER_CLOSE
+  MANUAL
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  GRADED
+}
+
+enum FinalGradeStatus {
+  DRAFT
+  FINALIZED
+}
+
+enum AnnouncementScope {
+  SCHOOL
+  COURSE
+}
+
+enum NotificationType {
+  ANNOUNCEMENT
+  MATERIAL
+  ASSIGNMENT
+  DEADLINE
+  GRADE
+  EXAM
+  SCHEDULE
+  EVALUATION
+  SYSTEM
+}
+
+enum ReviewStatus {
+  SUBMITTED
+  APPROVED
+  NEEDS_REVISION
+}
+
+enum ReportType {
+  SEMESTER_SUMMARY
+  GRADE_RECAP
+  ACTIVITY_RECAP
+  CLASS_PROGRESS
+}
+
+enum ReportStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum TicketCategory {
+  LOGIN
+  BUG
+  DATA
+  REQUEST
+  OTHER
+}
+
+enum TicketPriority {
+  LOW
+  NORMAL
+  HIGH
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum ExportStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
